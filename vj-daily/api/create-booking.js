@@ -15,6 +15,30 @@ async function redisCommand(command, ...args) {
   return data.result;
 }
 
+const GOOGLE_FORM_RESPONSE_URL = "https://docs.google.com/forms/d/e/1FAIpQLSd1WftndEA-bPzA48jZDusycsYDLkg7r691c3EEkYEEbxzpZw/formResponse";
+
+async function submitBookingToGoogleForm(booking) {
+  const fields = new URLSearchParams({
+    "entry.2101421614": booking.bookingId,
+    "entry.1448534006": booking.name,
+    "entry.717248523": booking.phone,
+    "entry.1770871971": booking.email,
+    "entry.1884871056": booking.college,
+    "entry.1206204842": booking.pgName,
+    "entry.1751234549": booking.sharing,
+    "entry.414264091": booking.couponCode,
+    "entry.311621225": String(booking.discountAmount)
+  });
+
+  const response = await fetch(GOOGLE_FORM_RESPONSE_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: fields.toString(),
+    redirect: "follow"
+  });
+  if (!response.ok) throw new Error(`Google Form submission failed: HTTP ${response.status}`);
+}
+
 function createPdf(booking) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
@@ -160,6 +184,14 @@ export default async function handler(req, res) {
     await redisCommand("SET", couponKey, JSON.stringify(booking));
     await redisCommand("SET", `vj:booking:${bookingId}`, JSON.stringify(booking));
     await redisCommand("DEL", tokenKey);
+
+    // Submit the confirmed booking and generated coupon to the linked Google Form.
+    // Coupon month and status are not form questions, so they are not included in this sheet row.
+    try {
+      await submitBookingToGoogleForm(booking);
+    } catch (formError) {
+      console.error("Google Forms booking submission failed:", formError);
+    }
 
     const pdf = await createPdf(booking);
     const senderEmail = (process.env.BREVO_SENDER_EMAIL || "varungowdaj77@gmail.com").trim();
