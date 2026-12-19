@@ -785,14 +785,21 @@
           body: JSON.stringify(payload)
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `Booking failed (HTTP ${res.status})`);
+        if (!res.ok) {
+          const detail = data.detail ? `\\nDetails: ${data.detail}` : "";
+          const bookingRef = data.bookingId ? `\\nBooking ID: ${data.bookingId}` : "";
+          throw new Error((data.error || `Booking failed (HTTP ${res.status})`) + bookingRef + detail);
+        }
 
         const waText = encodeURIComponent(
           `VJ PGs Booking Confirmed!\\nPG: ${payload.pgName}\\nName: ${payload.name}\\nCoupon: ${data.couponCode}\\n₹500 off the second month only, valid only at ${payload.pgName}.\\nPDF confirmation sent to ${payload.email}.`
         );
         document.getElementById("waShareWrap").innerHTML =
           `<a class="wa-link" href="https://wa.me/91${payload.phone}?text=${waText}" target="_blank" rel="noopener">Share Summary on WhatsApp</a>`;
-        setStatus(`Booking confirmed! Your coupon is ${data.couponCode}. It gives ₹500 off the second month only at ${payload.pgName}. The PDF has been emailed to you.`);
+        const sheetWarning = data.googleSheetsSubmitted
+          ? " Google Sheets entry submitted."
+          : ` WARNING: Google Sheets entry failed: ${data.googleSheetsError || "Unknown error"}. Booking ID: ${data.bookingId}.`;
+        setStatus(`Booking confirmed! Your coupon is ${data.couponCode}. It gives ₹500 off the second month only at ${payload.pgName}. Confirmation email and PDF sent to ${payload.email}.${sheetWarning}`, !data.googleSheetsSubmitted);
         verifiedEmail = "";
         verifiedToken = "";
         sessionStorage.removeItem("vjVerifiedEmail");
