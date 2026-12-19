@@ -292,7 +292,7 @@
 
   <section class="hero">
     <div class="hero-eyebrow">The VJ PGs Advantage</div>
-    <h1>Get Flat <span class="highlight">₹2,000 OFF</span> with a VJ PGs Coupon</h1>
+    <h1>Get <span class="highlight">₹500 OFF</span> on Your Second Month</h1>
     <p>Don't believe us? Call the owner to check. We guarantee the lowest price near Cambridge Institute of Technology, strictly with the VJ PGs Coupon.</p>
     <form class="hero-search" onsubmit="event.preventDefault(); applyQuickSearch(this.querySelector('input').value);">
       <input type="search" id="heroSearchInput" placeholder="Search by Area, University or PG Name" />
@@ -329,7 +329,7 @@
         <div class="step-item">
           <div class="step-icon">📄</div>
           <h3>3. Get Coupon &amp; PDF</h3>
-          <p>Google Sheets assigns your unique VJPG code and autoCrat emails the PDF receipt.</p>
+          <p>Receive a unique coupon and booking confirmation PDF by email. Use the coupon only at the PG you booked.</p>
         </div>
       </div>
     </section>
@@ -439,8 +439,8 @@
 
   <div class="modal-backdrop" id="bookingModal" role="dialog" aria-modal="true">
     <div class="modal">
-      <h2>Book a Slot &amp; Get ₹2,000 OFF</h2>
-      <p class="sub">Verify your email OTP. Your unique VJPG coupon is generated in Google Sheets and emailed as a PDF.</p>
+      <h2>Book a Slot &amp; Get ₹500 OFF on Month Two</h2>
+      <p class="sub">Verify your email OTP. Your unique ₹500 second-month coupon is emailed with your booking PDF. It is valid only at the PG you book.</p>
       <form id="bookingForm">
         <div class="field">
           <label for="pgName">PG Name</label>
@@ -495,18 +495,6 @@
   </div>
 
   <script>
-    const GOOGLE_FORM_CONFIG = {
-      actionUrl: "https://docs.google.com/forms/d/e/1FAIpQLSfeCYI87EGd5_P43GmIakP8WcIJlSkfkwmkBm0Ox1GeW3hxPQ/formResponse",
-      entries: {
-        pgName: "entry.33797179",
-        name: "entry.2022627283",
-        phone: "entry.1231761933",
-        college: "entry.542239459",
-        sharing: "entry.583721495",
-        email: "entry.EMAIL_ID"
-      }
-    };
-
     const PGS = [
       {
         id: "sv-ladies", name: "Sri Venkateshwara Luxury Ladies PG", type: "Girls", label: "LADIES PG",
@@ -574,6 +562,7 @@
     let showSavedOnly = false;
     let searchTerm = "";
     let verifiedEmail = "";
+    let verifiedToken = "";
     const SAVED_KEY = "vj_pgs_saved_ids";
 
     function getSavedIds() {
@@ -630,7 +619,7 @@
       const grid = document.getElementById("pgGrid");
       grid.innerHTML = list.map(p => {
         const isSaved = savedIds.includes(p.id);
-        const discounted = Math.max(0, p.price - 2000).toLocaleString("en-IN");
+
         return `
           <article class="pg-card">
             <div class="collage">
@@ -657,7 +646,7 @@
                 <span class="price-main">₹${p.price.toLocaleString("en-IN")}</span>
                 <span class="price-sub">/month</span>
               </div>
-              <div class="coupon-box">✓ ₹${discounted} for the first month with VJ PGs Coupon</div>
+              <div class="coupon-box">✓ Get ₹500 OFF on your second month with a VJ PGs Coupon</div>
               <div class="card-actions">
                 <button class="btn-outline-pill" onclick="openBooking('${p.name.replace(/'/g, "\\'")}')">View Details</button>
                 <button class="btn-solid-pill" onclick="openBooking('${p.name.replace(/'/g, "\\'")}')">Book a Slot</button>
@@ -677,6 +666,7 @@
 
     document.getElementById("studentEmail").addEventListener("input", () => {
       verifiedEmail = "";
+      verifiedToken = "";
       document.getElementById("otpVerifiedBadge").style.display = "none";
     });
 
@@ -742,6 +732,7 @@
           return setStatus(data.error || `Verification failed (HTTP ${res.status})`, true);
         }
         verifiedEmail = email;
+        verifiedToken = data.verificationToken || "";
         document.getElementById("otpVerifiedBadge").style.display = "block";
         setStatus("Email verified. Click Confirm Booking to submit.");
       } catch (err) {
@@ -751,57 +742,46 @@
       }
     });
 
-    async function postToGoogleForm(data) {
-      const params = new URLSearchParams();
-      params.append(GOOGLE_FORM_CONFIG.entries.pgName, data.pgName);
-      params.append(GOOGLE_FORM_CONFIG.entries.name, data.name);
-      params.append(GOOGLE_FORM_CONFIG.entries.phone, data.phone);
-      params.append(GOOGLE_FORM_CONFIG.entries.college, data.college);
-      params.append(GOOGLE_FORM_CONFIG.entries.sharing, data.sharing);
-      if (GOOGLE_FORM_CONFIG.entries.email && !GOOGLE_FORM_CONFIG.entries.email.endsWith("EMAIL_ID")) {
-        params.append(GOOGLE_FORM_CONFIG.entries.email, data.email);
-      }
-
-      await fetch(GOOGLE_FORM_CONFIG.actionUrl, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: params.toString()
-      });
-    }
-
     document.getElementById("bookingForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = document.getElementById("studentEmail").value.trim().toLowerCase();
-      if (!verifiedEmail || verifiedEmail !== email) {
+      if (!verifiedEmail || verifiedEmail !== email || !verifiedToken) {
         return setStatus("Please verify your email OTP before confirming booking.", true);
       }
 
       const btn = document.getElementById("submitBookingBtn");
       btn.disabled = true;
-
       const payload = {
         pgName: document.getElementById("pgName").value,
         name: document.getElementById("studentName").value.trim(),
         phone: document.getElementById("studentPhone").value.trim(),
         college: document.getElementById("studentCollege").value.trim(),
         sharing: document.getElementById("sharingPref").value,
-        email
+        email,
+        verificationToken: verifiedToken
       };
 
       try {
-        await postToGoogleForm(payload);
+        const res = await fetch("/api/create-booking", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Booking failed (HTTP ${res.status})`);
+
         const waText = encodeURIComponent(
-          `VJ PGs Booking Confirmed!\nPG: ${payload.pgName}\nName: ${payload.name}\nSharing: ${payload.sharing}\nYour unique VJPG coupon & PDF receipt are being sent to ${payload.email}.`
+          `VJ PGs Booking Confirmed!\\nPG: ${payload.pgName}\\nName: ${payload.name}\\nCoupon: ${data.couponCode}\\n₹500 off the second month only, valid only at ${payload.pgName}.\\nPDF confirmation sent to ${payload.email}.`
         );
         document.getElementById("waShareWrap").innerHTML =
           `<a class="wa-link" href="https://wa.me/91${payload.phone}?text=${waText}" target="_blank" rel="noopener">Share Summary on WhatsApp</a>`;
-        setStatus("Booking submitted! Google Sheets will assign your VJPG coupon and autoCrat will email the PDF receipt.");
+        setStatus(`Booking confirmed! Your coupon is ${data.couponCode}. It gives ₹500 off the second month only at ${payload.pgName}. The PDF has been emailed to you.`);
         verifiedEmail = "";
+        verifiedToken = "";
         document.getElementById("otpVerifiedBadge").style.display = "none";
         document.getElementById("otpInput").value = "";
-      } catch {
-        setStatus("Could not submit booking to Google Form.", true);
+      } catch (err) {
+        setStatus(err?.message || "Could not complete booking.", true);
       } finally {
         btn.disabled = false;
       }
