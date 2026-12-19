@@ -665,9 +665,15 @@
     }
 
     document.getElementById("studentEmail").addEventListener("input", () => {
-      verifiedEmail = "";
-      verifiedToken = "";
-      document.getElementById("otpVerifiedBadge").style.display = "none";
+      const currentEmail = document.getElementById("studentEmail").value.trim().toLowerCase();
+      const savedEmail = sessionStorage.getItem("vjVerifiedEmail") || "";
+      if (currentEmail !== (verifiedEmail || savedEmail)) {
+        verifiedEmail = "";
+        verifiedToken = "";
+        sessionStorage.removeItem("vjVerifiedEmail");
+        sessionStorage.removeItem("vjVerificationToken");
+        document.getElementById("otpVerifiedBadge").style.display = "none";
+      }
     });
 
     document.getElementById("sendOtpBtn").addEventListener("click", async () => {
@@ -731,8 +737,13 @@
         if (!res.ok || !data.verified) {
           return setStatus(data.error || `Verification failed (HTTP ${res.status})`, true);
         }
+        if (!data.verificationToken) {
+          return setStatus("OTP was accepted, but the verification token was not returned. Please refresh and verify again.", true);
+        }
         verifiedEmail = email;
-        verifiedToken = data.verificationToken || "";
+        verifiedToken = data.verificationToken;
+        sessionStorage.setItem("vjVerifiedEmail", email);
+        sessionStorage.setItem("vjVerificationToken", verifiedToken);
         document.getElementById("otpVerifiedBadge").style.display = "block";
         setStatus("Email verified. Click Confirm Booking to submit.");
       } catch (err) {
@@ -745,9 +756,15 @@
     document.getElementById("bookingForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = document.getElementById("studentEmail").value.trim().toLowerCase();
-      if (!verifiedEmail || verifiedEmail !== email || !verifiedToken) {
-        return setStatus("Please verify your email OTP before confirming booking.", true);
+      const savedEmail = sessionStorage.getItem("vjVerifiedEmail") || "";
+      const savedToken = sessionStorage.getItem("vjVerificationToken") || "";
+      const activeVerifiedEmail = verifiedEmail || savedEmail;
+      const activeVerificationToken = verifiedToken || savedToken;
+      if (!activeVerifiedEmail || activeVerifiedEmail !== email || !activeVerificationToken) {
+        return setStatus("Your email verification is not available for this email. Please verify the same email again.", true);
       }
+      verifiedEmail = activeVerifiedEmail;
+      verifiedToken = activeVerificationToken;
 
       const btn = document.getElementById("submitBookingBtn");
       btn.disabled = true;
@@ -778,6 +795,8 @@
         setStatus(`Booking confirmed! Your coupon is ${data.couponCode}. It gives ₹500 off the second month only at ${payload.pgName}. The PDF has been emailed to you.`);
         verifiedEmail = "";
         verifiedToken = "";
+        sessionStorage.removeItem("vjVerifiedEmail");
+        sessionStorage.removeItem("vjVerificationToken");
         document.getElementById("otpVerifiedBadge").style.display = "none";
         document.getElementById("otpInput").value = "";
       } catch (err) {
