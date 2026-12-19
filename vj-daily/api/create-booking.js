@@ -143,7 +143,7 @@ export default async function handler(req, res) {
     let couponCode = "";
     let couponKey = "";
     for (let attempt = 0; attempt < 5; attempt++) {
-      couponCode = `VJ500-${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+      couponCode = `VJ-${Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[crypto.randomInt(32)]).join("")}`;
       couponKey = `vj:coupon:${couponCode}`;
       const created = await redisCommand("SET", couponKey, "pending", "NX");
       if (created === "OK") break;
