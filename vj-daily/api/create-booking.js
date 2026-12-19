@@ -1,5 +1,7 @@
 import crypto from "crypto";
 import PDFDocument from "pdfkit";
+import path from "path";
+import { fileURLToPath } from "url";
 
 const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
 const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -83,105 +85,109 @@ async function submitBookingToGoogleForm(booking) {
 
 function createPdf(booking) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const fontDir = path.join(here, "../node_modules/dejavu-fonts-ttf/ttf");
+    const regularFont = path.join(fontDir, "DejaVuSans.ttf");
+    const boldFont = path.join(fontDir, "DejaVuSans-Bold.ttf");
+    const doc = new PDFDocument({ size: "A4", margin: 42, bufferPages: true });
     const chunks = [];
     doc.on("data", chunk => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
 
-    const navy = "#174A78";
-    const blue = "#0877C9";
-    const green = "#15803D";
-    const ink = "#17212B";
-    const muted = "#64748B";
-    const pale = "#F3F6FA";
-    const gold = "#F4B323";
-    const left = 48;
-    const right = 547;
-    const width = right - left;
+    // Embedded TrueType fonts prevent missing characters in PDF viewers.
+    doc.registerFont("VJ-Regular", regularFont);
+    doc.registerFont("VJ-Bold", boldFont);
 
-    const safe = (value) => String(value ?? "—").replace(/[\\r\\n]+/g, " ").trim() || "—";
-    const date = new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric"
+    const navy = "#123B5D", blue = "#0877C9", green = "#167344";
+    const ink = "#17212B", muted = "#5B6875", pale = "#F3F7FA", gold = "#F4B323";
+    const left = 42, right = 553, width = right - left;
+    const safe = value => String(value ?? "—").replace(/[\r\n]+/g, " ").trim() || "—";
+    const date = new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric"
     }).format(new Date(booking.createdAt));
 
-    // Header wordmark and company descriptor
-    doc.save();
-    doc.fillColor("#F59E0B").moveTo(left + 4, 64).lineTo(left + 15, 35).lineTo(left + 25, 64).closePath().fill();
-    doc.fillColor("#E11D48").moveTo(left + 18, 64).lineTo(left + 29, 43).lineTo(left + 39, 64).closePath().fill();
-    doc.fillColor("#0D9488").moveTo(left + 31, 64).lineTo(left + 42, 51).lineTo(left + 51, 64).closePath().fill();
-    doc.font("Helvetica-Bold").fontSize(25).fillColor("#0F766E").text("VJ-PGs", left + 60, 43, { lineBreak: false });
-    doc.font("Helvetica").fontSize(9).fillColor(muted).text("Student Housing & Brokerage", left + 60, 70);
-    doc.font("Helvetica-Bold").fontSize(17).fillColor(navy).text("VJ-PGs", 390, 40, { width: 157, align: "right" });
-    doc.font("Helvetica").fontSize(9).fillColor(muted).text("Student Housing & Brokerage", 360, 61, { width: 187, align: "right" });
-    doc.restore();
-    doc.moveTo(0, 100).lineTo(595, 100).lineWidth(4).strokeColor(blue).stroke();
+    doc.rect(0, 0, 595.28, 112).fill("#F4F8FB");
+    doc.fillColor("#F59E0B").moveTo(left + 2, 68).lineTo(left + 14, 37).lineTo(left + 26, 68).closePath().fill();
+    doc.fillColor("#E11D48").moveTo(left + 19, 68).lineTo(left + 31, 45).lineTo(left + 43, 68).closePath().fill();
+    doc.fillColor("#0D9488").moveTo(left + 36, 68).lineTo(left + 48, 52).lineTo(left + 59, 68).closePath().fill();
+    doc.font("VJ-Bold").fontSize(25).fillColor("#0F766E").text("VJ-PGs", left + 68, 39, { lineBreak: false });
+    doc.font("VJ-Regular").fontSize(9).fillColor(muted).text("Student Housing & Brokerage", left + 68, 70);
+    doc.font("VJ-Bold").fontSize(15).fillColor(navy).text("BOOKING CONFIRMATION", 315, 43, { width: 238, align: "right" });
+    doc.font("VJ-Regular").fontSize(9).fillColor(muted).text("Official discount coupon", 315, 67, { width: 238, align: "right" });
+    doc.moveTo(left, 112).lineTo(right, 112).lineWidth(3).strokeColor(blue).stroke();
 
-    doc.font("Helvetica-Bold").fontSize(23).fillColor(ink).text("DISCOUNT TOKEN", left, 124);
-    doc.font("Helvetica").fontSize(11).fillColor(green)
-      .text("Flat Rs. 500 OFF on your SECOND MONTH only", left, 154);
+    let y = 132;
+    doc.font("VJ-Bold").fontSize(19).fillColor(ink).text("Your booking is confirmed", left, y, { width });
+    y = doc.y + 7;
+    doc.font("VJ-Regular").fontSize(10).fillColor(green)
+      .text("You are eligible for Rs. 500 off your second month's rent only.", left, y, { width });
+    y = doc.y + 18;
 
-    // Booking details table
+    doc.roundedRect(left, y, width, 76, 8).fill("#EAF4FB").stroke("#C7DFEF");
+    doc.font("VJ-Bold").fontSize(8).fillColor(muted).text("YOUR UNIQUE COUPON CODE", left + 16, y + 13);
+    doc.font("VJ-Bold").fontSize(23).fillColor(navy).text(safe(booking.couponCode), left + 16, y + 30, { width: width - 32 });
+    doc.font("VJ-Regular").fontSize(8).fillColor(muted).text("Keep this code safe. It is valid only at the PG property booked below.", left + 16, y + 58, { width: width - 32 });
+    y += 96;
+
+    doc.font("VJ-Bold").fontSize(12).fillColor(ink).text("Booking details", left, y);
+    y = doc.y + 9;
     const rows = [
-      ["TOKEN ID:", booking.couponCode],
-      ["ISSUED DATE:", date],
-      ["STUDENT NAME:", booking.name],
-      ["PHONE NUMBER:", booking.phone],
-      ["EMAIL ADDRESS:", booking.email],
-      ["COLLEGE NAME:", booking.college],
-      ["PG PROPERTY NAME:", booking.pgName],
-      ["SHARING TYPE:", booking.sharing],
-      ["DISCOUNT:", "Rs. 500 off the second month's rent only"]
+      ["Booking ID", booking.bookingId], ["Booking date", date],
+      ["Student name", booking.name], ["Phone number", booking.phone],
+      ["Email address", booking.email], ["College name", booking.college],
+      ["PG property", booking.pgName], ["Sharing type", booking.sharing],
+      ["Discount", "Rs. 500 off second month's rent only"]
     ];
-    let y = 190;
-    const rowH = 31;
-    const labelW = 185;
+    const labelW = 142, valueW = width - labelW - 22;
     rows.forEach((row, index) => {
-      doc.rect(left, y, width, rowH)
-        .fillAndStroke(index % 2 === 0 ? pale : "#FFFFFF", "#AAB3BD");
-      doc.moveTo(left + labelW, y).lineTo(left + labelW, y + rowH).lineWidth(0.8).strokeColor("#AAB3BD").stroke();
-      doc.font("Helvetica-Bold").fontSize(8.5).fillColor(ink)
-        .text(row[0], left + 10, y + 10, { width: labelW - 18, lineBreak: false });
-      doc.font(index === 8 ? "Helvetica-Bold" : "Helvetica-Bold").fontSize(index === 8 ? 9.5 : 9)
-        .fillColor(index === 8 ? green : ink)
-        .text(safe(row[1]), left + labelW + 10, y + 9, { width: width - labelW - 18, height: rowH - 10, ellipsis: true });
+      doc.font("VJ-Bold").fontSize(8.5);
+      const labelH = doc.heightOfString(row[0], { width: labelW - 16, lineGap: 1 });
+      doc.font("VJ-Regular").fontSize(8.5);
+      const valueH = doc.heightOfString(safe(row[1]), { width: valueW, lineGap: 1 });
+      const rowH = Math.max(27, Math.max(labelH, valueH) + 14);
+      doc.roundedRect(left, y, width, rowH, 2).fill(index % 2 === 0 ? pale : "#FFFFFF").stroke("#D5DEE6");
+      doc.font("VJ-Bold").fontSize(8.5).fillColor(ink).text(row[0], left + 10, y + 8, { width: labelW - 16, lineGap: 1 });
+      doc.font("VJ-Regular").fontSize(8.5).fillColor(index === 8 ? green : ink)
+        .text(safe(row[1]), left + labelW, y + 8, { width: valueW, lineGap: 1 });
       y += rowH;
     });
 
-    // Action required callout
-    y += 28;
-    doc.roundedRect(left, y, width, 67, 2).fill("#FFF8E1");
-    doc.rect(left, y, 5, 67).fill(gold);
-    doc.font("Helvetica-Bold").fontSize(10).fillColor("#A85B13")
-      .text("ACTION REQUIRED", left + 17, y + 12);
-    doc.font("Helvetica").fontSize(9).fillColor("#8A5A16")
-      .text("To claim your discount, take a physical printout of this token and submit it to the PG Owner when paying the second month's rent.", left + 17, y + 30, { width: width - 34, lineGap: 2 });
-
-    y += 94;
-    doc.font("Helvetica-Bold").fontSize(10).fillColor(ink).text("Terms & Conditions", left, y);
     y += 17;
+    doc.roundedRect(left, y, width, 68, 5).fill("#FFF7E5").stroke("#F2D69A");
+    doc.rect(left, y, 5, 68).fill(gold);
+    doc.font("VJ-Bold").fontSize(9).fillColor("#8B5410").text("HOW TO REDEEM YOUR COUPON", left + 15, y + 10);
+    doc.font("VJ-Regular").fontSize(8.2).fillColor("#74521B")
+      .text("Show or submit a printed copy of this coupon to the PG owner when paying your second month's rent. The Rs. 500 discount applies to that month only.", left + 15, y + 27, { width: width - 30, lineGap: 2 });
+    y += 86;
+
+    doc.font("VJ-Bold").fontSize(10).fillColor(ink).text("Terms and conditions", left, y);
+    y = doc.y + 7;
     const terms = [
-      "1. This token is valid only for bookings made through VJ-PGs; it is not valid for walk-ins.",
+      "1. This coupon is valid only for bookings made through VJ-PGs; it is not valid for walk-ins.",
       "2. The Rs. 500 discount applies to the second month's rent only.",
-      `3. This coupon is valid only at the PG property named above: ${safe(booking.pgName)}.`,
-      "4. This token is unique to this booking, non-transferable, and can be redeemed once only.",
-      "5. VJ-PGs may verify the booking and student's phone number. Invalid details void the discount."
+      "3. This coupon is valid only at the PG property named here: " + safe(booking.pgName) + ".",
+      "4. This coupon is unique to this booking, non-transferable, and may be redeemed once only.",
+      "5. VJ-PGs may verify the booking and student's phone number. Invalid details make the coupon void."
     ];
-    doc.font("Helvetica").fontSize(8.3).fillColor(muted);
-    terms.forEach((term) => {
-      doc.text(term, left, y, { width, lineGap: 2 });
+    doc.font("VJ-Regular").fontSize(7.7).fillColor(muted);
+    for (const term of terms) {
+      const h = doc.heightOfString(term, { width, lineGap: 1 });
+      if (y + h > 744) { doc.addPage(); y = 48; }
+      doc.text(term, left, y, { width, lineGap: 1 });
       y = doc.y + 5;
-    });
+    }
 
-    // Footer
-    doc.moveTo(left, 760).lineTo(right, 760).lineWidth(0.8).strokeColor("#9CA3AF").stroke();
-    doc.font("Helvetica").fontSize(8).fillColor(muted)
-      .text("VJ-PGs | WhatsApp: 97410 10710 | vjpgs.official@gmail.com", left, 770, { width, align: "left" });
-
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      doc.moveTo(left, 765).lineTo(right, 765).lineWidth(0.6).strokeColor("#B8C3CC").stroke();
+      doc.font("VJ-Regular").fontSize(7).fillColor(muted)
+        .text("VJ-PGs  |  WhatsApp: 97410 10710  |  vjpgs.official@gmail.com", left, 774, { width, lineBreak: false });
+    }
     doc.end();
   });
 }
-
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   if (!process.env.BREVO_API_KEY) return res.status(500).json({ error: "BREVO_API_KEY is missing in Vercel." });
