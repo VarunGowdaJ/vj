@@ -1,6 +1,20 @@
 import crypto from "crypto";
 
-const otpStore = globalThis.__vjOtpStore || (globalThis.__vjOtpStore = new Map());
+const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
+const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+async function redisCommand(command, ...args) {
+  if (!redisUrl || !redisToken) {
+    throw new Error("Upstash Redis is not configured. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN in Vercel.");
+  }
+  const path = [command, ...args].map((part) => encodeURIComponent(String(part))).join("/");
+  const response = await fetch(`${redisUrl}/${path}`, {
+    headers: { Authorization: `Bearer ${redisToken}` }
+  });
+  const data = await response.json();
+  if (!response.ok || data.error) throw new Error(data.error || "Redis request failed");
+  return data.result;
+}
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
@@ -10,28 +24,26 @@ export default async function handler(req, res) {
   }
 
   const email = String(req.body?.email || "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
     return res.status(400).json({ error: "Enter a valid email address" });
   }
 
-  const existing = otpStore.get(email);
-  if (existing && existing.lastSentAt && Date.now() - existing.lastSentAt < 25000) {
-    return res.status(429).json({ error: "Please wait a few seconds before requesting another OTP" });
-  }
-
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
-  const hash = crypto.createHash("sha256").update(`${email}:${otp}`).digest("hex");
-
-  otpStore.set(email, {
-    hash,
-    expiresAt: Date.now() + 5 * 60 * 1000,
-    attempts: 0,
-    lastSentAt: Date.now()
-  });
-
-  const senderEmail = (process.env.BREVO_SENDER_EMAIL || "varungowdaj77@gmail.com").trim();
+  const key = `vj:otp:${email}`;
 
   try {
+    const existingRaw = await redisCommand("GET", key);
+    if (existingRaw) {
+      const existing = JSON.parse(existingRaw);
+      if (existing.lastSentAt && Date.now() - existing.lastSentAt < 25000) {
+        return res.status(429).json({ error: "Please wait a few seconds before requesting another OTP" });
+      }
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const hash = crypto.createHash("sha256").update(`${email}:${otp}`).digest("hex");
+    const now = Date.now();
+
+    const senderEmail = (process.env.BREVO_SENDER_EMAIL || "varungowdaj77@gmail.com").trim();
     const r = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: {
@@ -65,8 +77,15 @@ export default async function handler(req, res) {
       });
     }
 
+    await redisCommand("SET", key, JSON.stringify({
+      hash,
+      expiresAt: now + 5 * 60 * 1000,
+      attempts: 0,
+      lastSentAt: now
+    }), "EX", 300);
+
     return res.status(200).json({ sent: true });
   } catch (err) {
-    return res.status(500).json({ error: `Outbound fetch failed: ${err?.message || "unknown"}` });
+    return res.status(500).json({ error: err?.message || "Unable to send OTP" });
   }
 }
