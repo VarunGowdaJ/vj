@@ -60,7 +60,9 @@ export default async function handler(req, res) {
     }
 
     await redisCommand("DEL", key);
-    return res.status(200).json({ verified: true });
+    const verificationToken = crypto.randomBytes(32).toString("hex");
+    await redisCommand("SET", `vj:verified:${crypto.createHash("sha256").update(verificationToken).digest("hex")}`, email, "EX", 900);
+    return res.status(200).json({ verified: true, verificationToken });
   } catch (err) {
     return res.status(500).json({ verified: false, error: err?.message || "Unable to verify OTP" });
   }
