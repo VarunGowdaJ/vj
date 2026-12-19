@@ -17,37 +17,101 @@ async function redisCommand(command, ...args) {
 
 function createPdf(booking) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margin: 52 });
+    const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
     const chunks = [];
     doc.on("data", chunk => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
-    doc.fontSize(22).text("VJ PGs - Booking Confirmation", { align: "center" });
-    doc.moveDown();
-    doc.fontSize(12).text("Your booking has been recorded. Keep this confirmation for your reference.");
-    doc.moveDown();
-    doc.fontSize(13).text("Booking details", { underline: true });
-    doc.moveDown(0.5);
-    for (const [label, value] of [
-      ["Booking ID", booking.bookingId],
-      ["Student", booking.name],
-      ["Phone", booking.phone],
-      ["Email", booking.email],
-      ["College", booking.college],
-      ["PG booked", booking.pgName],
-      ["Sharing", booking.sharing],
-      ["Booking date", booking.createdAt]
-    ]) doc.fontSize(11).text(`${label}: ${value}`);
-    doc.moveDown();
-    doc.fontSize(15).fillColor("#15803d").text("Your VJ PGs coupon");
-    doc.fontSize(20).fillColor("#111827").text(booking.couponCode);
-    doc.moveDown(0.5);
-    doc.fontSize(12).fillColor("#111827")
-      .text("Discount: ₹500 off the SECOND MONTH'S RENT ONLY.")
-      .text(`Validity: This coupon is valid only at the PG booked: ${booking.pgName}.`)
-      .text("The coupon is unique to this booking, non-transferable, and can be redeemed once. Show this PDF to the PG owner when paying the second month's rent.");
-    doc.moveDown();
-    doc.fontSize(9).fillColor("#6b7280").text("VJ PGs | Booking confirmation", { align: "center" });
+
+    const navy = "#174A78";
+    const blue = "#0877C9";
+    const green = "#15803D";
+    const ink = "#17212B";
+    const muted = "#64748B";
+    const pale = "#F3F6FA";
+    const gold = "#F4B323";
+    const left = 48;
+    const right = 547;
+    const width = right - left;
+
+    const safe = (value) => String(value ?? "—").replace(/[\\r\\n]+/g, " ").trim() || "—";
+    const date = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric"
+    }).format(new Date(booking.createdAt));
+
+    // Header wordmark and company descriptor
+    doc.save();
+    doc.fillColor("#F59E0B").moveTo(left + 4, 64).lineTo(left + 15, 35).lineTo(left + 25, 64).closePath().fill();
+    doc.fillColor("#E11D48").moveTo(left + 18, 64).lineTo(left + 29, 43).lineTo(left + 39, 64).closePath().fill();
+    doc.fillColor("#0D9488").moveTo(left + 31, 64).lineTo(left + 42, 51).lineTo(left + 51, 64).closePath().fill();
+    doc.font("Helvetica-Bold").fontSize(25).fillColor("#0F766E").text("VJ-PGs", left + 60, 43, { lineBreak: false });
+    doc.font("Helvetica").fontSize(9).fillColor(muted).text("Student Housing & Brokerage", left + 60, 70);
+    doc.font("Helvetica-Bold").fontSize(17).fillColor(navy).text("VJ-PGs", 390, 40, { width: 157, align: "right" });
+    doc.font("Helvetica").fontSize(9).fillColor(muted).text("Student Housing & Brokerage", 360, 61, { width: 187, align: "right" });
+    doc.restore();
+    doc.moveTo(0, 100).lineTo(595, 100).lineWidth(4).strokeColor(blue).stroke();
+
+    doc.font("Helvetica-Bold").fontSize(23).fillColor(ink).text("DISCOUNT TOKEN", left, 124);
+    doc.font("Helvetica").fontSize(11).fillColor(green)
+      .text("Flat Rs. 500 OFF on your SECOND MONTH only", left, 154);
+
+    // Booking details table
+    const rows = [
+      ["TOKEN ID:", booking.couponCode],
+      ["ISSUED DATE:", date],
+      ["STUDENT NAME:", booking.name],
+      ["PHONE NUMBER:", booking.phone],
+      ["EMAIL ADDRESS:", booking.email],
+      ["COLLEGE NAME:", booking.college],
+      ["PG PROPERTY NAME:", booking.pgName],
+      ["SHARING TYPE:", booking.sharing],
+      ["DISCOUNT:", "Rs. 500 off the second month's rent only"]
+    ];
+    let y = 190;
+    const rowH = 31;
+    const labelW = 185;
+    rows.forEach((row, index) => {
+      doc.rect(left, y, width, rowH)
+        .fillAndStroke(index % 2 === 0 ? pale : "#FFFFFF", "#AAB3BD");
+      doc.moveTo(left + labelW, y).lineTo(left + labelW, y + rowH).lineWidth(0.8).strokeColor("#AAB3BD").stroke();
+      doc.font("Helvetica-Bold").fontSize(8.5).fillColor(ink)
+        .text(row[0], left + 10, y + 10, { width: labelW - 18, lineBreak: false });
+      doc.font(index === 8 ? "Helvetica-Bold" : "Helvetica-Bold").fontSize(index === 8 ? 9.5 : 9)
+        .fillColor(index === 8 ? green : ink)
+        .text(safe(row[1]), left + labelW + 10, y + 9, { width: width - labelW - 18, height: rowH - 10, ellipsis: true });
+      y += rowH;
+    });
+
+    // Action required callout
+    y += 28;
+    doc.roundedRect(left, y, width, 67, 2).fill("#FFF8E1");
+    doc.rect(left, y, 5, 67).fill(gold);
+    doc.font("Helvetica-Bold").fontSize(10).fillColor("#A85B13")
+      .text("ACTION REQUIRED", left + 17, y + 12);
+    doc.font("Helvetica").fontSize(9).fillColor("#8A5A16")
+      .text("To claim your discount, take a physical printout of this token and submit it to the PG Owner when paying the second month's rent.", left + 17, y + 30, { width: width - 34, lineGap: 2 });
+
+    y += 94;
+    doc.font("Helvetica-Bold").fontSize(10).fillColor(ink).text("Terms & Conditions", left, y);
+    y += 17;
+    const terms = [
+      "1. This token is valid only for bookings made through VJ-PGs; it is not valid for walk-ins.",
+      "2. The Rs. 500 discount applies to the second month's rent only.",
+      `3. This coupon is valid only at the PG property named above: ${safe(booking.pgName)}.`,
+      "4. This token is unique to this booking, non-transferable, and can be redeemed once only.",
+      "5. VJ-PGs may verify the booking and student's phone number. Invalid details void the discount."
+    ];
+    doc.font("Helvetica").fontSize(8.3).fillColor(muted);
+    terms.forEach((term) => {
+      doc.text(term, left, y, { width, lineGap: 2 });
+      y = doc.y + 5;
+    });
+
+    // Footer
+    doc.moveTo(left, 760).lineTo(right, 760).lineWidth(0.8).strokeColor("#9CA3AF").stroke();
+    doc.font("Helvetica").fontSize(8).fillColor(muted)
+      .text("VJ-PGs | WhatsApp: 97410 10710 | vjpgs.official@gmail.com", left, 770, { width, align: "left" });
+
     doc.end();
   });
 }
