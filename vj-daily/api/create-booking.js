@@ -36,7 +36,11 @@ async function submitBookingToGoogleForm(booking) {
     body: fields.toString(),
     redirect: "follow"
   });
-  if (!response.ok) throw new Error(`Google Form submission failed: HTTP ${response.status}`);
+  const responseText = await response.text();
+  if (!response.ok) {
+    throw new Error(`Google Form submission failed: HTTP ${response.status}. ${responseText.slice(0, 350)}`);
+  }
+  return { submitted: true, httpStatus: response.status, finalUrl: response.url };
 }
 
 function createPdf(booking) {
@@ -187,10 +191,13 @@ export default async function handler(req, res) {
 
     // Submit the confirmed booking and generated coupon to the linked Google Form.
     // Coupon month and status are not form questions, so they are not included in this sheet row.
+    let googleSheetsResult = { submitted: false, error: "Google Form submission was not attempted." };
     try {
-      await submitBookingToGoogleForm(booking);
+      googleSheetsResult = await submitBookingToGoogleForm(booking);
+      console.log("Google Forms booking submission result:", googleSheetsResult);
     } catch (formError) {
-      console.error("Google Forms booking submission failed:", formError);
+      googleSheetsResult = { submitted: false, error: formError?.message || String(formError) };
+      console.error("Google Forms booking submission failed:", googleSheetsResult.error);
     }
 
     const pdf = await createPdf(booking);
@@ -214,7 +221,14 @@ export default async function handler(req, res) {
     if (!mailResponse.ok) {
       return res.status(502).json({ error: "Booking was saved, but the confirmation email could not be sent. Contact VJ PGs with your booking ID.", bookingId, detail: mailText.slice(0, 250) });
     }
-    return res.status(200).json({ confirmed: true, bookingId, couponCode });
+    return res.status(200).json({
+      confirmed: true,
+      bookingId,
+      couponCode,
+      emailSent: true,
+      googleSheetsSubmitted: Boolean(googleSheetsResult.submitted),
+      googleSheetsError: googleSheetsResult.submitted ? undefined : googleSheetsResult.error
+    });
   } catch (err) {
     return res.status(500).json({ error: err?.message || "Unable to create booking." });
   }
