@@ -18,6 +18,27 @@ async function redisCommand(command, ...args) {
 const GOOGLE_FORM_RESPONSE_URL = "https://docs.google.com/forms/d/e/1FAIpQLSd1WftndEA-bPzA48jZDusycsYDLkg7r691c3EEkYEEbxzpZw/formResponse";
 
 async function submitBookingToGoogleForm(booking) {
+  const formPageUrl = GOOGLE_FORM_RESPONSE_URL.replace(/formResponse$/, "viewform");
+  const pageResponse = await fetch(formPageUrl, {
+    headers: {
+      "user-agent": "Mozilla/5.0 (compatible; VJ-PGs-Booking/1.0)",
+      "accept": "text/html"
+    },
+    redirect: "follow"
+  });
+  const formHtml = await pageResponse.text();
+  if (!pageResponse.ok) {
+    throw new Error(`Could not load Google Form: HTTP ${pageResponse.status}. ${formHtml.slice(0, 250)}`);
+  }
+
+  // Google Forms includes a per-session fbzx token in the live form page.
+  // Fetching it before POSTing is more reliable than sending entry IDs alone.
+  const fbzxMatch = formHtml.match(/name=["']fbzx["'][^>]*value=["']([^"']+)["']/i)
+    || formHtml.match(/value=["']([^"']+)["'][^>]*name=["']fbzx["']/i);
+  if (!fbzxMatch) {
+    throw new Error("Google Form did not provide its fbzx session token. Check that the form accepts public responses.");
+  }
+
   const fields = new URLSearchParams({
     "entry.2101421614": booking.bookingId,
     "entry.1448534006": booking.name,
@@ -27,12 +48,20 @@ async function submitBookingToGoogleForm(booking) {
     "entry.1206204842": booking.pgName,
     "entry.1751234549": booking.sharing,
     "entry.414264091": booking.couponCode,
-    "entry.311621225": String(booking.discountAmount)
+    "entry.311621225": String(booking.discountAmount),
+    "fvv": "1",
+    "fbzx": fbzxMatch[1],
+    "pageHistory": "0"
   });
 
   const response = await fetch(GOOGLE_FORM_RESPONSE_URL, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "origin": "https://docs.google.com",
+      "referer": formPageUrl,
+      "user-agent": "Mozilla/5.0 (compatible; VJ-PGs-Booking/1.0)"
+    },
     body: fields.toString(),
     redirect: "follow"
   });
@@ -40,7 +69,16 @@ async function submitBookingToGoogleForm(booking) {
   if (!response.ok) {
     throw new Error(`Google Form submission failed: HTTP ${response.status}. ${responseText.slice(0, 350)}`);
   }
-  return { submitted: true, httpStatus: response.status, finalUrl: response.url };
+  if (/formResponse|viewform/i.test(response.url) && /formResponse/i.test(response.url)) {
+    return { submitted: true, httpStatus: response.status, finalUrl: response.url };
+  }
+  if (/Google Forms|Your response has been recorded|Submit another response/i.test(responseText)) {
+    return { submitted: true, httpStatus: response.status, finalUrl: response.url };
+  }
+  return {
+    submitted: false,
+    error: `Google Forms returned HTTP ${response.status}, but the response page could not be verified (final URL: ${response.url}).`
+  };
 }
 
 function createPdf(booking) {
